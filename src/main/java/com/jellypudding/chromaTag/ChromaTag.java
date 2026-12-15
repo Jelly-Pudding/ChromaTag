@@ -11,19 +11,22 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class ChromaTag extends JavaPlugin {
 
-    private Map<UUID, TextColor> colorCache;
+    // An empty entry is a player known to have no colour. Most have none and each lookup would read the database.
+    private Map<UUID, Optional<TextColor>> colorCache;
     private ColorRepository repository;
     private NametagManager nametagManager;
 
     @Override
     public void onEnable() {
-        colorCache = new HashMap<>();
+        // The Discord relay asks for colours from its own thread.
+        colorCache = new ConcurrentHashMap<>();
 
         if (!getDataFolder().exists() && !getDataFolder().mkdirs()) {
             getLogger().severe("Could not create plugin data folder. Disabling ChromaTag.");
@@ -62,15 +65,19 @@ public final class ChromaTag extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        // The teams are saved with the server's scoreboard. Left in place they would outlast the plugin.
+        if (nametagManager != null) {
+            for (Player player : Bukkit.getOnlinePlayers()) {
+                nametagManager.removeFromTeam(player);
+            }
+        }
         if (repository != null) repository.close();
         getLogger().info("ChromaTag disabled.");
     }
 
     public void loadAndApply(Player player) {
         TextColor color = repository.load(player.getUniqueId());
-        if (color != null) {
-            colorCache.put(player.getUniqueId(), color);
-        }
+        colorCache.put(player.getUniqueId(), Optional.ofNullable(color));
         nametagManager.applyColor(player, color);
     }
 
@@ -81,7 +88,7 @@ public final class ChromaTag extends JavaPlugin {
             repository.delete(uuid);
             nametagManager.applyColor(player, null);
         } else {
-            colorCache.put(uuid, color);
+            colorCache.put(uuid, Optional.of(color));
             repository.save(uuid, color);
             nametagManager.applyColor(player, color);
         }
@@ -89,10 +96,14 @@ public final class ChromaTag extends JavaPlugin {
 
     public boolean clearColor(Player player) {
         UUID uuid = player.getUniqueId();
-        boolean inCache = colorCache.remove(uuid) != null;
+        boolean inCache = hadColor(colorCache.remove(uuid));
         boolean inDb    = repository.delete(uuid);
         nametagManager.applyColor(player, null);
         return inCache || inDb;
+    }
+
+    private static boolean hadColor(Optional<TextColor> removed) {
+        return removed != null && removed.isPresent();
     }
 
     public void evict(Player player) {
@@ -103,11 +114,7 @@ public final class ChromaTag extends JavaPlugin {
     // API Methods Below
 
     public TextColor getPlayerColor(@NotNull UUID playerUUID) {
-        TextColor cached = colorCache.get(playerUUID);
-        if (cached != null) return cached;
-        TextColor fromDb = repository.load(playerUUID);
-        if (fromDb != null) colorCache.put(playerUUID, fromDb);
-        return fromDb;
+        return colorCache.computeIfAbsent(playerUUID, uuid -> Optional.ofNullable(repository.load(uuid))).orElse(null);
     }
 
     public boolean setPlayerColor(@NotNull UUID playerUUID, @NotNull TextColor color) {
@@ -115,7 +122,7 @@ public final class ChromaTag extends JavaPlugin {
             colorCache.remove(playerUUID);
             repository.delete(playerUUID);
         } else {
-            colorCache.put(playerUUID, color);
+            colorCache.put(playerUUID, Optional.of(color));
             repository.save(playerUUID, color);
         }
         Player online = Bukkit.getPlayer(playerUUID);
@@ -126,7 +133,7 @@ public final class ChromaTag extends JavaPlugin {
     }
 
     public boolean resetPlayerColor(@NotNull UUID playerUUID) {
-        boolean inCache = colorCache.remove(playerUUID) != null;
+        boolean inCache = hadColor(colorCache.remove(playerUUID));
         boolean inDb    = repository.delete(playerUUID);
         Player online = Bukkit.getPlayer(playerUUID);
         if (online != null) {

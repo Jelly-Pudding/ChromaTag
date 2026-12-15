@@ -140,10 +140,6 @@ public class ChromaTagCommand implements CommandExecutor {
 
     private Player resolveOnlineTarget(@NotNull CommandSender sender, Player player, String[] args) {
         if (args.length == 2) {
-            if (player != null && !player.hasPermission("chromatag.set.other")) {
-                player.sendMessage(Component.text("You don't have permission to set other players' colors.").color(NamedTextColor.RED));
-                return null;
-            }
             Player target = Bukkit.getPlayer(args[1]);
             if (target == null) {
                 send(sender, player,
@@ -166,6 +162,8 @@ public class ChromaTagCommand implements CommandExecutor {
         if (resolved == null) {
             resolved = input.startsWith("#") ? input : "#" + input;
         }
+        // Fewer digits still parse as a number. "fff" would come out blue and "-1" would clear the colour.
+        if (!resolved.matches("#[0-9a-fA-F]{6}")) return null;
         return TextColor.fromHexString(resolved);
     }
 
