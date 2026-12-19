@@ -18,7 +18,7 @@ public class NametagManager {
         this.scoreboard = Bukkit.getScoreboardManager().getMainScoreboard();
     }
 
-    //Updates display name, tab-list name and nametag colour for a player.
+    // Updates display name and tab-list name and nametag colour for a player.
     public void applyColor(Player player, TextColor color) {
         Component name = color != null
                 ? Component.text(player.getName()).color(color)
